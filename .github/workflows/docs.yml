@@ -1,0 +1,99 @@
+name: Docs
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Nix
+        uses: cachix/install-nix-action@v31
+
+      - name: Regenerate docs
+        run: nix shell nixpkgs#doxygen nixpkgs#pandoc -c bash scripts/gen-docs.sh
+
+      - name: Check tracked docs are current
+        run: |
+          if [ -n "$(git status --porcelain -- docs)" ]; then
+            git status --short -- docs
+            git diff -- docs
+            echo "docs are stale; run: nix shell nixpkgs#doxygen nixpkgs#pandoc -c bash scripts/gen-docs.sh"
+            exit 1
+          fi
+
+  wiki:
+    needs: check
+    if: github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish wiki mirrors
+        env:
+          CODEBERG_WIKI_TOKEN: ${{ secrets.CODEBERG_WIKI_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          sync_wiki() {
+            local label=$1 url=$2 dir="$RUNNER_TEMP/wiki-$1"
+            if [ -z "$url" ]; then
+              echo "Skipping $label wiki: missing token secret"
+              return
+            fi
+            rm -rf "$dir"
+            git clone "$url" "$dir"
+            find "$dir" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+            cp docs/wiki/*.md "$dir/"
+            git -C "$dir" add -A
+            if git -C "$dir" diff --cached --quiet; then
+              echo "$label wiki is already current"
+              return
+            fi
+            git -C "$dir" -c user.name="github-actions[bot]" \
+              -c user.email="github-actions[bot]@users.noreply.github.com" \
+              commit -m "docs: sync wiki pages"
+            git -C "$dir" push
+          }
+
+          sync_wiki github "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.wiki.git"
+
+          if [ -n "$CODEBERG_WIKI_TOKEN" ]; then
+            sync_wiki codeberg "https://h4rl:${CODEBERG_WIKI_TOKEN}@codeberg.org/h4rl/cheddar.wiki.git"
+          else
+            echo "Skipping Codeberg wiki: missing CODEBERG_WIKI_TOKEN secret"
+          fi
+
+  deploy:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/')))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Nix
+        uses: cachix/install-nix-action@v31
+
+      - name: Build HTML docs
+        run: |
+          mkdir -p doc
+          nix shell nixpkgs#doxygen -c doxygen Doxyfile
+
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID must be set" >&2
+            exit 1
+          fi
+          bunx wrangler pages deploy

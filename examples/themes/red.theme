@@ -1,0 +1,20 @@
+# cheddar integration theme v2: red
+[palette]
+background = 0xFF43101E
+surface = 0xFF5C1628
+surface_variant = 0xFF79203A
+on_surface = 0xFFFFF0F4
+on_surface_variant = 0xFFD9B8C4
+outline = 0xFFC47F9A
+primary = 0xFFFFC107
+on_primary = 0xFF281800
+primary_container = 0xFF8F6C00
+on_primary_container = 0xFFFFF6D6
+error = 0xFF00E5FF
+on_error = 0xFF002A30
+radius_md = 18
+
+[rule]
+class = clicker-muted
+bg = 0xFF70254A
+text = 0xFFFFF0F0

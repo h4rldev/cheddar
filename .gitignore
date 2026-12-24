@@ -1,0 +1,17 @@
+.cache
+.direnv
+.conjure
+.wrangler
+compile_commands.json
+result
+
+lib
+bin
+
+doc
+
+# test symlinks
+/reload
+/theme
+/cheddar-butter-wayland
+/cheddar-butter-x11

@@ -1,0 +1,20 @@
+# cheddar integration theme v3: violet
+[palette]
+background = 0xFF2B1043
+surface = 0xFF3E165C
+surface_variant = 0xFF522079
+on_surface = 0xFFF8F0FF
+on_surface_variant = 0xFFCBAED9
+outline = 0xFFA07FC4
+primary = 0xFF29B6F6
+on_primary = 0xFF001E2B
+primary_container = 0xFF00658F
+on_primary_container = 0xFFD6F2FF
+error = 0xFF7CFF6B
+on_error = 0xFF002A05
+radius_md = 18
+
+[rule]
+class = clicker-muted
+bg = 0xFF582570
+text = 0xFFFFFFFF

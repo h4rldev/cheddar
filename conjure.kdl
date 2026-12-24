@@ -1,0 +1,107 @@
+project {
+  name cheddar
+  language c
+  type library
+  link dynamic
+  // compiler & linker settings. `cc` defaults to `cc`; `linker` defaults to
+  // the compiler driver, so a bare `cc: clang++` links with clang++ too.
+  //   standard c11                 // c11 | gnu11 | c17 | c++17 | gnu++20 | ...
+  //   cc "ccache gcc"              // compiler, may carry prefix args
+  //   linker "gcc -fuse-ld=mold"   // linker; gcc/clang/tcc/zig all work
+  //   src "src" "lib/x"            // source roots (dirs or files); default ["src"]
+  //   include "include" "third_party"
+  //   c_flags -Wall -Wextra        // `replace` prefix overrides base flags
+  //   ld_flags -flto               // same rules as c_flags
+  //   pkg_config libuv zlib        // cflags and libs from pkg-config
+  //   threads 8                    // compile/dep parallelism; default = cpu count
+  //   arch native                  // native | x86 | x64 | arm64; bitness only
+  //   target aarch64-linux-gnu     // cross triple; scopes artifacts and state
+  //   sysroot "/opt/sdk/sysroot"   // --sysroot for the compiler and linker
+  //   export_all #true             // MSVC shared libs: export every symbol
+  compile {
+    standard gnu11
+    linker "mold"
+    src "src/cheddar"
+    include "include"
+    pkg_config htils-threadsafe freetype2 fribidi harfbuzz
+  }
+
+  // co-built sibling conjure projects; each name maps to a directory holding
+  // its own conjure.kdl, built in the same `conjure build` invocation
+  //   sibling_name "libs/sibling_name"
+  siblings {
+  }
+
+  // build profiles: `conjure as <name> <subcommand>`, e.g. `conjure as release build`
+  //   profile_name {
+  //     extends "base" "other"  // inherit these profiles first, in order
+  //     type library               // type, link, cc, linker, standard, arch, threads,
+  //     link static                // target, sysroot, export_all, pkg_config: overrides
+  //     artifact "foo-debug"       // base name of the built artifact; default = project name
+  //     generate_pc #false         // .pc for a library; or { cflags "..." requires "..." }
+  //     output { bin "bin-debug" }  // output paths and literal name, merged field by field
+  //     c_flags replace "-g" "-O0" // `replace` overrides base, `append` (default) adds
+  //     ld_flags -flto
+  //     tests { }                  // profile-specific tests, merged over the top-level set
+  //   }
+  profiles {
+    debug {
+      c_flags -ggdb -g -Og "-fsanitize=address,undefined,leak" "-fno-sanitize-recover=all" -fno-omit-frame-pointer -fno-optimize-sibling-calls -fsanitize-address-use-after-scope -fno-common -Wall -Wextra -Wpedantic -Wno-unused-parameter
+      ld_flags -lcheese-debug "-fsanitize=address,undefined,leak" "-fno-sanitize-recover=all" -fno-omit-frame-pointer -fno-optimize-sibling-calls -fsanitize-address-use-after-scope -fno-common -static-libasan
+
+      tests {
+        tests_src "src/tests"
+      }
+    }
+    
+    release {
+      c_flags -O2
+      ld_flags -O2 -flto -lcheese
+
+      
+    }
+    
+    butter-release {
+      extends release
+      c_flags -DCHEESE_WAYLAND
+
+      tests {
+        cheddar-butter-wayland {
+          src "examples/butter.c" "examples/apps" "renderers/butter.c"
+          ld_flags -lbutter-wayland -lbread-wayland -lwayland-client -lwayland-cursor -lxkbcommon -lvulkan -ldl -lm
+        }
+
+        cheddar-butter-x11 {
+          src "examples/butter.c" "examples/apps" "renderers/butter.c"
+          ld_flags -lbutter-x11 -lbread-x11 -lxkbcommon -lxkbcommon-x11 -lxcb -lxcb-icccm -lxcb-cursor -lxcb-randr -lxkbcommon -lvulkan -ldl -lm
+        }
+      }
+    }
+  }
+
+  // external dependencies; manage with `conjure add` / `conjure rm`, pin with
+  // `conjure lock`/`update`
+  //   dep_name {
+  //     remote github "owner/repo"  // codeberg | github | bitbucket | git
+  //     transport ssh               // ssh (default) | https
+  //     local "../path/to/dep"      // instead of remote
+  //     build cmake libname         // make | cmake | meson | ninja | xmake | autotools | just | conjure, or a raw command
+  //     include "include"
+  //     src "src"                   // source roots for a manifestless `build conjure` dep
+  //     pkg_config "pkg"
+  //     ref "v1.0.0"
+  //     env { CC gcc }             // extra environment for the dep's build
+  //     args -DENABLE_FOO          // appended to every command the build runs
+  //   }
+  dependencies {
+  }
+
+  // where artifacts are written and how they are named
+  //   bin "bin"                    // binary directory; default "bin"
+  //   lib "lib"                    // library directory; default "lib"
+  //   name "libplugin.so"          // literal filename; no prefix, no profile/target
+  //   symlink_binaries #true       // symlink each built binary into the project root
+  output {
+    symlink_binaries true
+  }
+}
