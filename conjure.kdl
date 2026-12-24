@@ -23,8 +23,15 @@ project {
     linker "mold"
     src "src/cheddar"
     include "include"
+    c_flags "-DHTILS_THREAD_SAFE"
     pkg_config htils-threadsafe freetype2 fribidi harfbuzz
   }
+
+  generate_pc {
+    cflags "-DHTILS_THREAD_SAFE"
+    requires "htils-threadsafe"
+  }
+  
 
   // co-built sibling conjure projects; each name maps to a directory holding
   // its own conjure.kdl, built in the same `conjure build` invocation
