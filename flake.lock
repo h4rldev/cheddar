@@ -39,11 +39,11 @@
         "nixpkgs": "nixpkgs_4"
       },
       "locked": {
-        "lastModified": 1798145900,
-        "narHash": "sha256-+fhRQulua1Zd1YhlV1cumOeHkg/5t7rlYf6hJqA3IT8=",
+        "lastModified": 1798161747,
+        "narHash": "sha256-w0aKesjJd5CzUhvTT6x5ZdNfOr1Cw0g8HOU79aj+dUc=",
         "ref": "refs/heads/main",
-        "rev": "b551cd8c70f9bebb795c3287aa36941d6ae22f53",
-        "revCount": 87,
+        "rev": "84ac914ddd164ce8b1b1af2da6f5227c18ae9cec",
+        "revCount": 88,
         "type": "git",
         "url": "https://codeberg.org/h4rl/butter"
       },
@@ -62,11 +62,11 @@
         "nixpkgs": "nixpkgs_8"
       },
       "locked": {
-        "lastModified": 1798146712,
-        "narHash": "sha256-yM+iKjy7vSd2GhxEoVUUDcRB2rtvjnVoLQeHEMlUZi8=",
+        "lastModified": 1798162046,
+        "narHash": "sha256-eX+faiX6LbCbgZqHyeTo+au/HdlCGkCDI8pvVjEX8wE=",
         "ref": "refs/heads/main",
-        "rev": "705f9c6e31b77f5e16667037a7c19997861512b4",
-        "revCount": 31,
+        "rev": "4f8867803d9b76e432dd72154143ad109c5c8701",
+        "revCount": 32,
         "type": "git",
         "url": "https://codeberg.org/h4rl/cheese"
       },
@@ -104,11 +104,11 @@
         "rev": "1231fe5af12c71bf52f5f676e513414ad4dd7c23",
         "revCount": 97,
         "type": "git",
-        "url": "ssh://git@codeberg.org/h4rl/conjure"
+        "url": "https://codeberg.org/h4rl/conjure"
       },
       "original": {
         "type": "git",
-        "url": "ssh://git@codeberg.org/h4rl/conjure"
+        "url": "https://codeberg.org/h4rl/conjure"
       }
     },
     "conjure_3": {
