@@ -50,6 +50,7 @@ struct cheddar_reload_t {
   arena_t *arenas[2];    /**< Active and next-decode theme arenas. */
   u32 active;            /**< Index of the active theme arena. */
   cheddar_theme_t theme; /**< The active decoded theme. */
+  cheddar_format_t formats; /**< Format mask used for every decode. */
   const cstr *path;      /**< Watched file path. */
   file_stamp_t stamp;    /**< Last successfully seen file stamp. */
   b32 missing;           /**< True after a failed stat was reported. */
@@ -165,7 +166,8 @@ static string set_poll_err(cheddar_reload_t *reload, const u8 *msg, u64 len) {
 //
 
 cheddar_reload_t *cheddar_reload_new(cheese_t *cheese, arena_t *arena,
-                                     const cstr *path, string *err) {
+                                     const cstr *path,
+                                     cheddar_format_t formats, string *err) {
   if (err)
     *err = (string){0};
   if (!arena || !cheese || !path || !*path)
@@ -174,6 +176,7 @@ cheddar_reload_t *cheddar_reload_new(cheese_t *cheese, arena_t *arena,
   cheddar_reload_t *reload = arena_alloc(arena, cheddar_reload_t, 1);
   *reload = (cheddar_reload_t){0};
   reload->cheese = cheese;
+  reload->formats = formats;
   reload->path = dup_path(arena, path);
   reload->arenas[0] =
       arena_new(CHEDDAR_RELOAD_ARENA_RESERVE, CHEDDAR_RELOAD_ARENA_COMMIT);
@@ -182,7 +185,7 @@ cheddar_reload_t *cheddar_reload_new(cheese_t *cheese, arena_t *arena,
 
   string parse_err = {0};
   if (!cheddar_theme_load_file(cheese, reload->arenas[0], reload->path,
-                               &reload->theme, &parse_err)) {
+                               reload->formats, &reload->theme, &parse_err)) {
     copy_error(arena, err, &parse_err);
 
     arena_free(reload->arenas[1]);
@@ -231,8 +234,8 @@ b32 cheddar_reload_poll(cheddar_reload_t *reload, string *err) {
 
   cheddar_theme_t theme;
   string parse_err = {0};
-  if (!cheddar_theme_load_file(reload->cheese, arena, reload->path, &theme,
-                               &parse_err)) {
+  if (!cheddar_theme_load_file(reload->cheese, arena, reload->path,
+                               reload->formats, &theme, &parse_err)) {
     reload->stamp = now;
     if (err)
       *err = set_poll_err(reload, parse_err.base, parse_err.len);

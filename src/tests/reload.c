@@ -45,6 +45,14 @@ static const cstr g_v3[] = "[palette]\n"
                            "class = card\n"
                            "bg = 0xFF778899\n";
 
+static const cstr g_json_v1[] =
+    "{\"palette\":{\"background\":\"0xFF404040\"},\"rules\":"
+    "[{\"class\":\"card\",\"bg\":\"0xFF123456\"}]}";
+
+static const cstr g_json_v2[] =
+    "{\"palette\":{\"background\":\"0xFF505050\"},\"rules\":"
+    "[{\"class\":\"card\",\"bg\":\"0xFF654321\"}]}";
+
 static void stub(void *userdata) { (void)userdata; }
 
 static cheese_renderer_t g_renderer = {
@@ -96,7 +104,7 @@ int main(void) {
   write_theme(g_v1);
   string err = {0};
   cheddar_reload_t *reload =
-      cheddar_reload_new(&cheese, watcher_arena, g_path, &err);
+      cheddar_reload_new(&cheese, watcher_arena, g_path, 0, &err);
   assert(reload != null && err.len == 0 && "a valid theme starts watching");
   assert(cheese_theme_palette(&cheese)->background == 0xFF101010 &&
          "the initial palette is applied");
@@ -146,8 +154,27 @@ int main(void) {
 
   cheddar_reload_free(reload);
 
+  write_theme(g_json_v1);
   err = (string){0};
-  assert(cheddar_reload_new(&cheese, watcher_arena, "/definitely/not/here",
+  reload = cheddar_reload_new(&cheese, watcher_arena, g_path,
+                              CHEDDAR_FORMAT_JSON, &err);
+  assert(reload != null && err.len == 0 &&
+         "a JSON watcher loads with an explicit format mask");
+  assert(cheese_theme_palette(&cheese)->background == 0xFF404040);
+  got = frame_style(&cheese, frame, cheddar_reload_theme(reload), "card");
+  assert(got.bg_color == 0xFF123456);
+
+  write_theme(g_json_v2);
+  assert(cheddar_reload_poll(reload, &err) && err.len == 0 &&
+         "poll keeps the JSON format mask");
+  assert(cheese_theme_palette(&cheese)->background == 0xFF505050);
+  got = frame_style(&cheese, frame, cheddar_reload_theme(reload), "card");
+  assert(got.bg_color == 0xFF654321);
+  cheddar_reload_free(reload);
+  assert(remove(g_path) == 0);
+
+  err = (string){0};
+  assert(cheddar_reload_new(&cheese, watcher_arena, "/definitely/not/here", 0,
                             &err) == null &&
          err.len > 0 && "a missing initial file fails with an error");
 

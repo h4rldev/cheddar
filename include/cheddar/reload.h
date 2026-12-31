@@ -24,13 +24,15 @@
  * @param arena The caller's persistent arena for the watcher and the path
  * copy; must not be cleared while the watcher is alive.
  * @param path The theme file path; copied into @p arena.
+ * @param formats Format bitmask; zero selects @ref CHEDDAR_FORMAT_V1.
  * @param err Receives an arena-allocated message on failure, zeroed on
  * success; may be null.
  *
  * @return The watcher, or null when the file cannot be read or parsed.
  */
 cheddar_reload_t *cheddar_reload_new(cheese_t *cheese, arena_t *arena,
-                                     const cstr *path, string *err);
+                                     const cstr *path,
+                                     cheddar_format_t formats, string *err);
 
 //
 //

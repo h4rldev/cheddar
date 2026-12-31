@@ -16,6 +16,83 @@
     systems = ["x86_64-linux" "aarch64-linux" "aarch64-darwin"];
     forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (import nixpkgs {inherit system;}));
   in {
+    packages = forAllSystems (pkgs: let
+      system = pkgs.stdenv.hostPlatform.system;
+      libExt =
+        if pkgs.stdenv.hostPlatform.isDarwin
+        then "dylib"
+        else "so";
+
+      mkCheddar = {
+        name,
+        profile,
+      }: let
+        artifact = "lib/${profile}/libcheddar.${libExt}";
+      in
+        pkgs.stdenv.mkDerivation {
+          pname = name;
+          version = "0.1.0";
+
+          src = ./.;
+
+          nativeBuildInputs = [
+            conjure.packages.${system}.default
+            pkgs.gcc
+            pkgs.mold
+            pkgs.pkg-config
+          ];
+
+          buildInputs = [
+            htils.packages.${system}.htils-threadsafe
+            cheese.packages.${system}.cheese
+            cheese.packages.${system}.cheese-debug
+            pkgs.freetype
+            pkgs.fribidi
+            pkgs.harfbuzz
+          ];
+
+          buildPhase = ''
+            runHook preBuild
+            conjure as ${profile} build --no-progress
+            runHook postBuild
+          '';
+
+          doCheck = true;
+          checkPhase = ''
+            runHook preCheck
+            conjure as debug test --no-progress
+            runHook postCheck
+          '';
+
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/lib/pkgconfig
+            mkdir -p $out/include/cheddar
+
+            cp ${artifact} $out/lib
+            sed -e "s|^prefix=.*|prefix=$out|" \
+              -e "s|^libdir=.*|libdir=$out/lib|" \
+              lib/${profile}/pkgconfig/cheddar.pc \
+              > $out/lib/pkgconfig/cheddar.pc
+
+            cp include/cheddar.h $out/include
+            cp -r include/cheddar/* $out/include/cheddar
+
+            runHook postInstall
+          '';
+        };
+    in {
+      cheddar = mkCheddar {
+        name = "cheddar";
+        profile = "release";
+      };
+
+      cheddar-debug = mkCheddar {
+        name = "cheddar-debug";
+        profile = "debug";
+      };
+    });
+
     devShells = forAllSystems (pkgs: let
       system = pkgs.stdenv.hostPlatform.system;
     in {

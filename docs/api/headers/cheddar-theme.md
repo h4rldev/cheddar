@@ -8,13 +8,13 @@
 
 ## Functions
 
-- b32 cheddar_theme_load_file (cheese_t \*cheese, arena_t \*arena, const cstr \*path, cheddar_theme_t \*out, string \*err)
+- b32 cheddar_theme_load_file (cheese_t \*cheese, arena_t \*arena, const cstr \*path, cheddar_format_t formats, cheddar_theme_t \*out, string \*err)
 
   Decode a theme file.
 
-- b32 cheddar_theme_parse (cheese_t \*cheese, arena_t \*arena, const u8 \*data, u64 size, cheddar_theme_t \*out, string \*err)
+- b32 cheddar_theme_parse (cheese_t \*cheese, arena_t \*arena, const u8 \*data, u64 size, cheddar_format_t formats, cheddar_theme_t \*out, string \*err)
 
-  Decode theme bytes in the v1 line format.
+  Decode theme bytes with a format mask.
 
 - void cheddar_theme_apply (cheese_t \*cheese, const cheddar_theme_t \*theme)
 
@@ -56,7 +56,7 @@ Materialises fresh `cheese_theme_rule_t` rows in `cheese->frame_arena` and calls
 
 ### cheddar_theme_load_file()
 
-`b32 cheddar_theme_load_file (cheese_t * cheese, arena_t * arena, const cstr * path, cheddar_theme_t * out, string * err)`
+`b32 cheddar_theme_load_file (cheese_t * cheese, arena_t * arena, const cstr * path, cheddar_format_t formats, cheddar_theme_t * out, string * err)`
 
 Decode a theme file.
 
@@ -69,6 +69,7 @@ Reads `path` and decodes it with cheddar_theme_parse. Files over 1 MiB are rejec
 | cheese | The cheese context (reserved for the property registry). |
 | arena | The caller's persistent arena for all decoded storage. |
 | path | The theme file path. |
+| formats | Format bitmask; zero selects CHEDDAR_FORMAT_V1. |
 | out | Receives the decoded theme; zeroed on failure. |
 | err | Receives an arena-allocated message on failure, zeroed on success; may be null. |
 
@@ -78,11 +79,13 @@ True when the file was read and parsed, false otherwise.
 
 ### cheddar_theme_parse()
 
-`b32 cheddar_theme_parse (cheese_t * cheese, arena_t * arena, const u8 * data, u64 size, cheddar_theme_t * out, string * err)`
+`b32 cheddar_theme_parse (cheese_t * cheese, arena_t * arena, const u8 * data, u64 size, cheddar_format_t formats, cheddar_theme_t * out, string * err)`
 
-Decode theme bytes in the v1 line format.
+Decode theme bytes with a format mask.
 
-Input must be ASCII. A file over 1 MiB, an unknown section or key, a malformed color, number, or role, or more than 4096 rows is an error.
+Tries each format selected by `formats` in the order v1, JSON, KDL and keeps the first success. Zero selects CHEDDAR_FORMAT_V1; an unknown mask bit is an error. All formats cap input at 1 MiB and rows at
+
+1.  When every selected format fails, `err` carries the first error.
 
 **Parameters**
 
@@ -92,6 +95,7 @@ Input must be ASCII. A file over 1 MiB, an unknown section or key, a malformed c
 | arena | The caller's persistent arena for all decoded storage. |
 | data | The theme bytes. |
 | size | The number of bytes in `data`. |
+| formats | Format bitmask; zero selects CHEDDAR_FORMAT_V1. |
 | out | Receives the decoded theme; zeroed on failure. |
 | err | Receives an arena-allocated message on failure, zeroed on success; may be null. |
 

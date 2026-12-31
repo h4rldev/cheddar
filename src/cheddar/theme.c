@@ -10,6 +10,8 @@
 
 #include <htils/arena.h>
 #include <htils/basictypes.h>
+#include <htils/json.h>
+#include <htils/kdl.h>
 #include <htils/string.h>
 
 #include <cheese/types.h>
@@ -38,10 +40,18 @@ enum {
 //
 //
 
+/** @brief How a scalar token was written in the theme source. */
+typedef enum {
+  TOK_RAW,    /**< Unquoted text from the v1 parser. */
+  TOK_STRING, /**< JSON or KDL string value. */
+  TOK_NUMBER, /**< JSON or KDL numeric value. */
+} tok_kind_t;
+
 /** @brief A borrowed byte slice into the input or a small stack copy. */
 typedef struct {
   const u8 *base;
   u64 len;
+  tok_kind_t kind;
 } tok_t;
 
 //
@@ -170,7 +180,7 @@ static tok_t tok_trim(tok_t t) {
   while (t.len && isspace((unsigned char)t.base[t.len - 1]))
     t.len--;
 
-  return t;
+  return (tok_t){t.base, t.len, t.kind};
 }
 
 //
@@ -408,6 +418,12 @@ static b32 palette_set(cheese_theme_t *palette, tok_t key, tok_t val,
     if (!tok_eq(key, g_palette_colors[i].name))
       continue;
 
+    if (val.kind == TOK_NUMBER) {
+      set_err(arena, err, line, "invalid color for '%s'",
+              g_palette_colors[i].name);
+      return false;
+    }
+
     cheese_color_t color;
     if (!parse_color(val, &color)) {
       set_err(arena, err, line, "invalid color for '%s'",
@@ -423,6 +439,12 @@ static b32 palette_set(cheese_theme_t *palette, tok_t key, tok_t val,
        i++) {
     if (!tok_eq(key, g_palette_metrics[i].name))
       continue;
+
+    if (val.kind == TOK_STRING) {
+      set_err(arena, err, line, "invalid number for '%s'",
+              g_palette_metrics[i].name);
+      return false;
+    }
 
     f32 value;
     if (!parse_f32(val, &value)) {
@@ -473,6 +495,14 @@ static b32 style_prop_set(cheese_style_t *style, tok_t key, tok_t val,
   }
 
   cheese_prop_t entry = {.id = prop, .kind = (u8)kind};
+  if ((kind == CHEESE_PROP_COLOR && val.kind == TOK_NUMBER) ||
+      (kind != CHEESE_PROP_COLOR && kind != CHEESE_PROP_PTR &&
+       kind != CHEESE_PROP_CALLBACK && val.kind == TOK_STRING)) {
+    set_err(arena, err, line, "invalid %s for '%s'",
+            kind == CHEESE_PROP_COLOR ? "color" : "number", name);
+    return false;
+  }
+
   switch (kind) {
   case CHEESE_PROP_COLOR:
     if (!parse_color(val, &entry.color)) {
@@ -548,6 +578,12 @@ static b32 style_set(cheese_style_t *style, tok_t key, tok_t val,
     if (!tok_eq(key, g_style_colors[i].name))
       continue;
 
+    if (val.kind == TOK_NUMBER) {
+      set_err(arena, err, line, "invalid color for '%s'",
+              g_style_colors[i].name);
+      return false;
+    }
+
     cheese_color_t color;
     if (!parse_color(val, &color)) {
       set_err(arena, err, line, "invalid color for '%s'",
@@ -560,6 +596,11 @@ static b32 style_set(cheese_style_t *style, tok_t key, tok_t val,
   }
 
   if (tok_eq(key, "font_size")) {
+    if (val.kind == TOK_STRING) {
+      set_err(arena, err, line, "invalid u32 for 'font_size'");
+      return false;
+    }
+
     u32 value;
     if (!parse_u32(val, &value)) {
       set_err(arena, err, line, "invalid u32 for 'font_size'");
@@ -572,6 +613,12 @@ static b32 style_set(cheese_style_t *style, tok_t key, tok_t val,
 
   if (tok_eq(key, "padding") || tok_eq(key, "margin") ||
       tok_eq(key, "radius")) {
+    if (val.kind == TOK_STRING) {
+      set_err(arena, err, line, "invalid number for '%.*s'", (i32)key.len,
+              (const char *)key.base);
+      return false;
+    }
+
     f32 value;
     if (!parse_f32(val, &value)) {
       set_err(arena, err, line, "invalid number for '%.*s'", (i32)key.len,
@@ -605,7 +652,7 @@ static b32 parse_section(tok_t line, section_t *out) {
   if (line.len < 3 || line.base[0] != '[' || line.base[line.len - 1] != ']')
     return false;
 
-  tok_t name = tok_trim((tok_t){line.base + 1, line.len - 2});
+  tok_t name = tok_trim((tok_t){line.base + 1, line.len - 2, TOK_RAW});
   if (tok_eq(name, "palette"))
     *out = SECTION_PALETTE;
   else if (tok_eq(name, "base"))
@@ -640,7 +687,7 @@ static b32 next_line(cursor_t *c, tok_t *out) {
     c->pos++;
 
   c->line++;
-  *out = tok_trim((tok_t){c->data + start, end - start});
+  *out = tok_trim((tok_t){c->data + start, end - start, TOK_RAW});
   return true;
 }
 
@@ -781,8 +828,9 @@ static b32 parse_theme(arena_t *arena, const u8 *data, u64 size,
       return false;
     }
 
-    tok_t key = tok_trim((tok_t){line.base, eq});
-    tok_t val = tok_trim((tok_t){line.base + eq + 1, line.len - eq - 1});
+    tok_t key = tok_trim((tok_t){line.base, eq, TOK_RAW});
+    tok_t val =
+        tok_trim((tok_t){line.base + eq + 1, line.len - eq - 1, TOK_RAW});
     if (!key.len || !val.len) {
       set_err(arena, err, c.line, "expected key = value");
       return false;
@@ -830,8 +878,541 @@ static b32 parse_theme(arena_t *arena, const u8 *data, u64 size,
 //
 //
 
+/** @brief True when @p s equals the terminated literal @p lit. */
+static b32 slice_eq(const string *s, const cstr *lit) {
+  u64 n = strlen(lit);
+  return s->len == n && memcmp(s->base, lit, n) == 0;
+}
+
+//
+//
+//
+
+/** @brief Initialise @p row with a fresh style and @p props pointer. */
+static void row_begin(cheddar_row_t *row, cheese_prop_t *props) {
+  row->class_name = null;
+  row->role = CHEESE_ROLE_NONE;
+  row->style = cheese_style_new();
+  row->style.props = props;
+}
+
+//
+//
+//
+
+/**
+ * @brief Set one base or rule key from a typed scalar token.
+ *
+ * @return True on success, false after recording an error in @p err.
+ */
+static b32 row_set(cheddar_row_t *row, tok_t key, tok_t val, b32 is_base,
+                   arena_t *arena, string *err, u64 line, u64 *prop_used,
+                   u64 prop_cap) {
+  if (tok_eq(key, "class")) {
+    if (is_base) {
+      set_err(arena, err, line, "'class' is not allowed in base");
+      return false;
+    }
+
+    if (val.kind != TOK_STRING || !val.len) {
+      set_err(arena, err, line, "invalid class name");
+      return false;
+    }
+
+    row->class_name = arena_dup_tok(arena, val);
+    return true;
+  }
+
+  if (tok_eq(key, "role")) {
+    if (val.kind != TOK_STRING) {
+      set_err(arena, err, line, "invalid role");
+      return false;
+    }
+
+    if (!parse_role(val, &row->role)) {
+      set_err(arena, err, line, "unknown role '%.*s'", (i32)val.len,
+              (const char *)val.base);
+      return false;
+    }
+
+    return true;
+  }
+
+  return style_set(&row->style, key, val, arena, err, line, prop_used,
+                   prop_cap);
+}
+
+//
+//
+//
+
+/** @brief Convert a JSON scalar to a typed token, rejecting non-scalars. */
+static b32 json_scalar_tok(const json_value_t *v, tok_t *out, cstr *buf,
+                           u64 cap) {
+  i32 n = 0;
+  switch (v->type) {
+  case JSON_STRING:
+    *out = (tok_t){v->as.string.base, v->as.string.len, TOK_STRING};
+    return true;
+
+  case JSON_INT:
+    n = snprintf(buf, cap, "%lld", (long long)v->as.integer);
+    break;
+
+  case JSON_UINT:
+    n = snprintf(buf, cap, "%llu", (unsigned long long)v->as.uinteger);
+    break;
+
+  case JSON_REAL:
+    if (!isfinite(v->as.real))
+      return false;
+    n = snprintf(buf, cap, "%.17g", v->as.real);
+    break;
+
+  default:
+    return false;
+  }
+
+  if (n < 0 || (u64)n >= cap)
+    return false;
+
+  *out = (tok_t){(const u8 *)buf, (u64)n, TOK_NUMBER};
+  return true;
+}
+
+//
+//
+//
+
+/**
+ * @brief Decode a JSON theme document.
+ *
+ * @return True on success, false after recording an error in @p err.
+ */
+static b32 parse_json(arena_t *arena, const u8 *data, u64 size,
+                      cheddar_theme_t *out, string *err) {
+  if (size > CHEDDAR_MAX_BYTES) {
+    set_err(arena, err, 0, "theme is larger than %d bytes", CHEDDAR_MAX_BYTES);
+    return false;
+  }
+
+  string src = {.base = (u8 *)data, .len = size};
+  json_error_t jerr = {0};
+  json_value_t *root = json_parse(arena, &src, &jerr);
+  if (!root) {
+    set_err(arena, err, jerr.line, "json: %s",
+            jerr.message ? jerr.message : "parse error");
+    return false;
+  }
+
+  if (root->type != JSON_OBJECT) {
+    set_err(arena, err, 0, "json: root must be an object");
+    return false;
+  }
+
+  const json_value_t *pal = null;
+  const json_value_t *base = null;
+  const json_value_t *rules = null;
+  for (u64 i = 0; i < root->as.object.len; i++) {
+    const json_object_entry_t *e = &root->as.object.entries[i];
+    tok_t key = {e->key.base, e->key.len, TOK_STRING};
+    if (tok_eq(key, "palette"))
+      pal = e->value;
+    else if (tok_eq(key, "base"))
+      base = e->value;
+    else if (tok_eq(key, "rules"))
+      rules = e->value;
+    else {
+      set_err(arena, err, 0, "json: unknown top-level key '%.*s'", (i32)key.len,
+              (const char *)key.base);
+      return false;
+    }
+  }
+
+  if (pal && pal->type != JSON_OBJECT) {
+    set_err(arena, err, 0, "json: 'palette' must be an object");
+    return false;
+  }
+
+  if (base && base->type != JSON_OBJECT) {
+    set_err(arena, err, 0, "json: 'base' must be an object");
+    return false;
+  }
+
+  if (rules && rules->type != JSON_ARRAY) {
+    set_err(arena, err, 0, "json: 'rules' must be an array");
+    return false;
+  }
+
+  u64 rule_count = rules ? rules->as.array.len : 0;
+  u64 row_count = rule_count + (base ? 1 : 0);
+  if (row_count > CHEDDAR_MAX_ROWS) {
+    set_err(arena, err, 0, "theme has more than %d rows", CHEDDAR_MAX_ROWS);
+    return false;
+  }
+
+  u64 prop_cap = base ? base->as.object.len : 0;
+  if (rules) {
+    for (u64 i = 0; i < rule_count; i++) {
+      const json_value_t *rv = rules->as.array.items[i];
+      if (rv->type != JSON_OBJECT) {
+        set_err(arena, err, 0, "json: rule %llu must be an object",
+                (unsigned long long)i);
+        return false;
+      }
+
+      prop_cap += rv->as.object.len;
+    }
+  }
+
+  cheddar_row_t *rows = null;
+  if (row_count)
+    rows = arena_alloc_zeroed(arena, cheddar_row_t, row_count);
+
+  cheese_prop_t *props = null;
+  if (prop_cap)
+    props = arena_alloc(arena, cheese_prop_t, prop_cap);
+
+  cheese_theme_t palette = cheese_theme_dark();
+  u64 prop_used = 0;
+  u32 row_index = 0;
+
+  if (pal)
+    for (u64 i = 0; i < pal->as.object.len; i++) {
+      const json_object_entry_t *e = &pal->as.object.entries[i];
+      tok_t key = {e->key.base, e->key.len, TOK_STRING};
+      tok_t val;
+      cstr buf[64];
+      if (!json_scalar_tok(e->value, &val, buf, sizeof buf)) {
+        set_err(arena, err, 0, "json: invalid value for '%.*s'", (i32)key.len,
+                (const char *)key.base);
+        return false;
+      }
+
+      if (!palette_set(&palette, key, val, arena, err, 0))
+        return false;
+    }
+
+  if (base) {
+    cheddar_row_t *row = &rows[row_index++];
+    row_begin(row, props ? props + prop_used : null);
+    for (u64 i = 0; i < base->as.object.len; i++) {
+      const json_object_entry_t *e = &base->as.object.entries[i];
+      tok_t key = {e->key.base, e->key.len, TOK_STRING};
+      tok_t val;
+      cstr buf[64];
+      if (!json_scalar_tok(e->value, &val, buf, sizeof buf)) {
+        set_err(arena, err, 0, "json: invalid value for '%.*s'", (i32)key.len,
+                (const char *)key.base);
+        return false;
+      }
+
+      if (!row_set(row, key, val, true, arena, err, 0, &prop_used, prop_cap))
+        return false;
+    }
+  }
+
+  if (rules)
+    for (u64 i = 0; i < rule_count; i++) {
+      const json_value_t *rv = rules->as.array.items[i];
+      cheddar_row_t *row = &rows[row_index++];
+      row_begin(row, props ? props + prop_used : null);
+      for (u64 j = 0; j < rv->as.object.len; j++) {
+        const json_object_entry_t *e = &rv->as.object.entries[j];
+        tok_t key = {e->key.base, e->key.len, TOK_STRING};
+        tok_t val;
+        cstr buf[64];
+        if (!json_scalar_tok(e->value, &val, buf, sizeof buf)) {
+          set_err(arena, err, 0, "json: invalid value for '%.*s'", (i32)key.len,
+                  (const char *)key.base);
+          return false;
+        }
+
+        if (!row_set(row, key, val, false, arena, err, 0, &prop_used, prop_cap))
+          return false;
+      }
+    }
+
+  out->palette = palette;
+  out->rows = rows;
+  out->row_count = (u32)row_count;
+  return true;
+}
+
+//
+//
+//
+
+/** @brief Convert a KDL scalar to a typed token, rejecting non-scalars. */
+static b32 kdl_scalar_tok(const kdl_value_t *v, tok_t *out, cstr *buf,
+                          u64 cap) {
+  i32 n = 0;
+  switch (v->type) {
+  case KDL_VALUE_STRING:
+    *out = (tok_t){v->as.text.base, v->as.text.len, TOK_STRING};
+    return true;
+
+  case KDL_VALUE_INT:
+    n = snprintf(buf, cap, "%lld", (long long)v->as.integer);
+    break;
+
+  case KDL_VALUE_UINT:
+    n = snprintf(buf, cap, "%llu", (unsigned long long)v->as.unsigned_integer);
+    break;
+
+  case KDL_VALUE_REAL:
+    if (!isfinite(v->as.real))
+      return false;
+
+    n = snprintf(buf, cap, "%.17g", v->as.real);
+    break;
+
+  default:
+    return false;
+  }
+
+  if (n < 0 || (u64)n >= cap)
+    return false;
+
+  *out = (tok_t){(const u8 *)buf, (u64)n, TOK_NUMBER};
+  return true;
+}
+
+//
+//
+//
+
+/** @brief Count KDL rows and property-bag candidates before decoding. */
+static b32 kdl_count(arena_t *arena, arena_t *scratch, const u8 *data, u64 size,
+                     u32 *out_rows, u64 *out_props, string *err) {
+  string src = {.base = (u8 *)data, .len = size};
+  kdl_error_t jerr = {0};
+  kdl_parser_t *parser = kdl_parser_init(arena, scratch, &src, null, &jerr);
+  if (!parser) {
+    set_err(arena, err, jerr.line, "kdl: %s",
+            jerr.message ? jerr.message : "parse error");
+    return false;
+  }
+
+  u32 depth = 0;
+  u32 rows = 0;
+  u64 props = 0;
+  for (;;) {
+    kdl_event_t ev;
+    if (!kdl_parser_next(parser, &ev, &jerr)) {
+      set_err(arena, err, jerr.line, "kdl: %s",
+              jerr.message ? jerr.message : "parse error");
+      return false;
+    }
+
+    if (ev.type == KDL_EVENT_EOF)
+      break;
+
+    if (ev.type == KDL_EVENT_START_NODE) {
+      if (depth == 0) {
+        if (slice_eq(&ev.as.node.name, "base") ||
+            slice_eq(&ev.as.node.name, "rule"))
+          if (++rows > CHEDDAR_MAX_ROWS) {
+            set_err(arena, err, 0, "theme has more than %d rows",
+                    CHEDDAR_MAX_ROWS);
+            return false;
+          }
+      } else
+        props++;
+
+      depth++;
+    } else if (ev.type == KDL_EVENT_END_NODE && depth)
+      depth--;
+  }
+
+  if (depth) {
+    set_err(arena, err, 0, "kdl: unterminated node");
+    return false;
+  }
+
+  *out_rows = rows;
+  *out_props = props;
+  return true;
+}
+
+//
+//
+//
+
+/**
+ * @brief Decode a KDL v2 theme document.
+ *
+ * @return True on success, false after recording an error in @p err.
+ */
+static b32 parse_kdl(arena_t *arena, const u8 *data, u64 size,
+                     cheddar_theme_t *out, string *err) {
+  if (size > CHEDDAR_MAX_BYTES) {
+    set_err(arena, err, 0, "theme is larger than %d bytes", CHEDDAR_MAX_BYTES);
+    return false;
+  }
+
+  arena_t *scratch = arena_new(MiB(16), KiB(64));
+  temp_arena_t mark = temp_arena_new(arena);
+  u32 row_count;
+  u64 prop_cap;
+  if (!kdl_count(arena, scratch, data, size, &row_count, &prop_cap, err)) {
+    arena_free(scratch);
+    return false;
+  }
+
+  temp_arena_free(mark);
+  arena_clear(scratch);
+
+  cheddar_row_t *rows = null;
+  if (row_count)
+    rows = arena_alloc_zeroed(arena, cheddar_row_t, row_count);
+
+  cheese_prop_t *props = null;
+  if (prop_cap)
+    props = arena_alloc(arena, cheese_prop_t, prop_cap);
+
+  cheese_theme_t palette = cheese_theme_dark();
+  u64 prop_used = 0;
+  u32 row_index = 0;
+  section_t section = SECTION_NONE;
+  cheddar_row_t *row = null;
+  u32 depth = 0;
+  cstr key_buf[256];
+  u64 key_len = 0;
+  b32 child_arg = false;
+  b32 ok = false;
+
+  string src = {.base = (u8 *)data, .len = size};
+  kdl_error_t jerr = {0};
+  kdl_parser_t *parser = kdl_parser_init(arena, scratch, &src, null, &jerr);
+  if (!parser) {
+    set_err(arena, err, jerr.line, "kdl: %s",
+            jerr.message ? jerr.message : "parse error");
+    goto done;
+  }
+
+  for (;;) {
+    kdl_event_t ev;
+    if (!kdl_parser_next(parser, &ev, &jerr)) {
+      set_err(arena, err, jerr.line, "kdl: %s",
+              jerr.message ? jerr.message : "parse error");
+      goto done;
+    }
+
+    if (ev.type == KDL_EVENT_EOF)
+      break;
+
+    if (ev.type == KDL_EVENT_START_NODE) {
+      if (depth == 0) {
+        if (slice_eq(&ev.as.node.name, "palette"))
+          section = SECTION_PALETTE;
+        else if (slice_eq(&ev.as.node.name, "base"))
+          section = SECTION_BASE;
+        else if (slice_eq(&ev.as.node.name, "rule"))
+          section = SECTION_RULE;
+        else {
+          set_err(arena, err, 0, "kdl: unknown node '%.*s'",
+                  (i32)ev.as.node.name.len, (const char *)ev.as.node.name.base);
+          goto done;
+        }
+
+        if (section == SECTION_PALETTE)
+          row = null;
+        else {
+          if (row_index >= row_count) {
+            set_err(arena, err, 0, "kdl: too many rows");
+            goto done;
+          }
+
+          row = &rows[row_index++];
+          row_begin(row, props ? props + prop_used : null);
+        }
+      } else if (depth == 1) {
+        if (ev.as.node.name.len >= sizeof key_buf) {
+          set_err(arena, err, 0, "kdl: key is too long");
+          goto done;
+        }
+
+        memcpy(key_buf, ev.as.node.name.base, ev.as.node.name.len);
+        key_len = ev.as.node.name.len;
+        child_arg = false;
+      } else {
+        set_err(arena, err, 0, "kdl: nested blocks are not supported");
+        goto done;
+      }
+
+      depth++;
+    } else if (ev.type == KDL_EVENT_ARGUMENT) {
+      if (depth == 1) {
+        set_err(arena, err, 0, "kdl: unexpected argument on section node");
+        goto done;
+      }
+
+      if (child_arg) {
+        set_err(arena, err, 0, "kdl: key '%.*s' has more than one value",
+                (i32)key_len, key_buf);
+        goto done;
+      }
+
+      tok_t val;
+      cstr buf[64];
+      if (!kdl_scalar_tok(&ev.as.argument, &val, buf, sizeof buf)) {
+        set_err(arena, err, 0, "kdl: invalid value for '%.*s'", (i32)key_len,
+                key_buf);
+        goto done;
+      }
+
+      tok_t key = {(const u8 *)key_buf, key_len, TOK_STRING};
+      if (section == SECTION_PALETTE) {
+        if (!palette_set(&palette, key, val, arena, err, 0))
+          goto done;
+      } else if (!row_set(row, key, val, section == SECTION_BASE, arena, err, 0,
+                          &prop_used, prop_cap))
+        goto done;
+
+      child_arg = true;
+    } else if (ev.type == KDL_EVENT_PROPERTY) {
+      set_err(arena, err, 0, "kdl: properties are not supported");
+      goto done;
+    } else if (ev.type == KDL_EVENT_END_NODE) {
+      if (depth == 2) {
+        if (!child_arg) {
+          set_err(arena, err, 0, "kdl: key '%.*s' needs a value", (i32)key_len,
+                  key_buf);
+          goto done;
+        }
+
+        depth = 1;
+      } else if (depth == 1) {
+        depth = 0;
+        section = SECTION_NONE;
+        row = null;
+      }
+    }
+  }
+
+  if (depth) {
+    set_err(arena, err, 0, "kdl: unterminated node");
+    goto done;
+  }
+
+  out->palette = palette;
+  out->rows = rows;
+  out->row_count = row_count;
+  ok = true;
+
+done:
+  arena_free(scratch);
+  return ok;
+}
+
+//
+//
+//
+
 b32 cheddar_theme_load_file(cheese_t *cheese, arena_t *arena, const cstr *path,
-                            cheddar_theme_t *out, string *err) {
+                            cheddar_format_t formats, cheddar_theme_t *out,
+                            string *err) {
   *out = (cheddar_theme_t){0};
   if (err)
     *err = (string){0};
@@ -868,7 +1449,7 @@ b32 cheddar_theme_load_file(cheese_t *cheese, arena_t *arena, const cstr *path,
     goto done;
   }
 
-  ok = cheddar_theme_parse(cheese, arena, data, size, out, err);
+  ok = cheddar_theme_parse(cheese, arena, data, size, formats, out, err);
 
 done:
   fclose(f);
@@ -876,14 +1457,51 @@ done:
 }
 
 b32 cheddar_theme_parse(cheese_t *cheese, arena_t *arena, const u8 *data,
-                        u64 size, cheddar_theme_t *out, string *err) {
+                        u64 size, cheddar_format_t formats,
+                        cheddar_theme_t *out, string *err) {
   (void)cheese;
 
   *out = (cheddar_theme_t){0};
   if (err)
     *err = (string){0};
 
-  return parse_theme(arena, data, size, out, err);
+  u32 mask = formats ? (u32)formats : (u32)CHEDDAR_FORMAT_V1;
+  if (mask & ~(u32)CHEDDAR_FORMAT_ALL) {
+    set_err(arena, err, 0, "unknown format mask");
+    return false;
+  }
+
+  b32 tried = false;
+  string first_err = {0};
+  for (u32 bit = CHEDDAR_FORMAT_V1; bit <= CHEDDAR_FORMAT_KDL; bit <<= 1) {
+    if (!(mask & bit))
+      continue;
+
+    if (err)
+      *err = (string){0};
+
+    b32 ok = false;
+    if (bit == CHEDDAR_FORMAT_V1)
+      ok = parse_theme(arena, data, size, out, err);
+    else if (bit == CHEDDAR_FORMAT_JSON)
+      ok = parse_json(arena, data, size, out, err);
+    else
+      ok = parse_kdl(arena, data, size, out, err);
+
+    if (ok)
+      return true;
+
+    *out = (cheddar_theme_t){0};
+    if (!tried) {
+      if (err)
+        first_err = *err;
+      tried = true;
+    }
+  }
+
+  if (err)
+    *err = first_err;
+  return false;
 }
 
 void cheddar_theme_apply(cheese_t *cheese, const cheddar_theme_t *theme) {

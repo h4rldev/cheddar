@@ -18,9 +18,14 @@ frame-scoped `cheese_theme_rule_t` rows and applies them through
 `cheese_theme_apply_rules`; call it after `cheese_begin`, every frame or
 on a reload.
 
-The v1 format is line-oriented ASCII with `[palette]`, `[base]`, and `[rule]`
-sections. Unknown property names, kind mismatches, PTR values, string values,
-and callback properties fail at load with an error string.
+Formats are selected with the `cheddar_format_t` bitmask passed to
+\ref cheddar_theme_parse, \ref cheddar_theme_load_file, and
+\ref cheddar_reload_new; zero selects \ref CHEDDAR_FORMAT_V1. The v1 format is
+line-oriented ASCII with `[palette]`, `[base]`, and `[rule]` sections. JSON uses
+`palette` and `base` objects plus an ordered `rules` array. KDL v2 uses
+top-level `palette`, `base`, and `rule` nodes with one key node per value.
+Unknown property names, kind mismatches, PTR values, string values, and
+callback properties fail at load with an error string.
 
 ## Hot reload
 
@@ -45,7 +50,8 @@ Include `<cheddar.h>` to pull in every public header. It includes
 
 ### Types (\ref cheddar/types.h "cheddar/types.h")
 
-Defines \ref cheddar_theme_t, `cheddar_row_t`, and `cheddar_reload_t`.
+Defines \ref cheddar_theme_t, \ref cheddar_format_t, `cheddar_row_t`, and
+`cheddar_reload_t`.
 
 ### Decoding and applying (\ref cheddar/theme.h "cheddar/theme.h")
 

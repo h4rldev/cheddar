@@ -18,6 +18,65 @@
 
 /***********************************/
 
+static const cstr g_json[] =
+    "{\n"
+    "  \"palette\": {\"background\": \"0xFF111111\", \"radius_md\": 4.5},\n"
+    "  \"base\": {\"text\": \"0xFFDDDDDD\", \"font_size\": 15, \"opacity\": 0.5},\n"
+    "  \"rules\": [\n"
+    "    {\"class\": \"card\", \"bg\": \"0xFFD0BCFF\", \"text\": \"0xFF381E72\", "
+    "\"padding\": 12, \"radius\": 6, \"font_size\": 17, "
+    "\"border/color\": \"0xFFABCDEF\", \"border/width\": 2.5, "
+    "\"border/sides\": 15, \"cursor\": -1},\n"
+    "    {\"class\": \"consumer/button\", \"role\": \"button\", "
+    "\"bg\": \"0xFF654321\"},\n"
+    "    {\"class\": \"row\", \"role\": \"list-item\", "
+    "\"bg\": \"0xFF0000AA\"},\n"
+    "    {\"class\": \"first\", \"bg\": \"0xFF111111\"},\n"
+    "    {\"class\": \"first\", \"bg\": \"0xFF222222\"}\n"
+    "  ]\n"
+    "}\n";
+
+static const cstr g_kdl[] =
+    "palette {\n"
+    "  background \"0xFF111111\"\n"
+    "  radius_md 4.5\n"
+    "}\n"
+    "base {\n"
+    "  text \"0xFFDDDDDD\"\n"
+    "  font_size 15\n"
+    "  opacity 0.5\n"
+    "}\n"
+    "rule {\n"
+    "  class \"card\"\n"
+    "  bg \"0xFFD0BCFF\"\n"
+    "  text \"0xFF381E72\"\n"
+    "  padding 12\n"
+    "  radius 6\n"
+    "  font_size 17\n"
+    "  \"border/color\" \"0xFFABCDEF\"\n"
+    "  \"border/width\" 2.5\n"
+    "  \"border/sides\" 15\n"
+    "  cursor -1\n"
+    "}\n"
+    "rule {\n"
+    "  class \"consumer/button\"\n"
+    "  role \"button\"\n"
+    "  bg \"0xFF654321\"\n"
+    "}\n"
+    "rule {\n"
+    "  class \"row\"\n"
+    "  role \"list-item\"\n"
+    "  bg \"0xFF0000AA\"\n"
+    "}\n"
+    "rule {\n"
+    "  class \"first\"\n"
+    "  bg \"0xFF111111\"\n"
+    "}\n"
+    "rule {\n"
+    "  class \"first\"\n"
+    "  bg \"0xFF222222\"\n"
+    "}\n";
+
 static const cstr g_theme[] = "# sample theme\n"
                               "[palette]\n"
                               "background = 0xFF111111\n"
@@ -110,12 +169,153 @@ static void parse_errors(cheese_t *cheese, arena_t *arena) {
     cheddar_theme_t out;
     string err = {0};
     b32 ok = cheddar_theme_parse(cheese, arena, (const u8 *)inputs[i],
-                                 strlen(inputs[i]), &out, &err);
+                                 strlen(inputs[i]), 0, &out, &err);
     assert(!ok && "invalid theme must fail to parse");
     assert(err.len > 0 && "a parse error must fill err");
     assert(strstr((const cstr *)err.base, needles[i]) != null &&
            "the parse error names the line and reason");
   }
+}
+
+//
+//
+//
+
+static void expect_parse_error(cheese_t *cheese, arena_t *arena,
+                               const cstr *text, cheddar_format_t formats,
+                               const cstr *needle) {
+  cheddar_theme_t out;
+  string err = {0};
+  b32 ok = cheddar_theme_parse(cheese, arena, (const u8 *)text, strlen(text),
+                               formats, &out, &err);
+  assert(!ok && "invalid format theme must fail to parse");
+  assert(err.len > 0 && "a parse error must fill err");
+  assert(strstr((const cstr *)err.base, needle) != null &&
+         "the parse error names the reason");
+}
+
+//
+//
+//
+
+static void format_errors(cheese_t *cheese, arena_t *arena) {
+  expect_parse_error(cheese, arena, "{\"palette\":", CHEDDAR_FORMAT_JSON,
+                     "json:");
+  expect_parse_error(cheese, arena,
+                     "{\"palette\": {\"background\": 123}}",
+                     CHEDDAR_FORMAT_JSON, "invalid color for 'background'");
+  expect_parse_error(cheese, arena, "{\"palette\": {\"radius_md\": \"4\"}}",
+                     CHEDDAR_FORMAT_JSON,
+                     "invalid number for 'radius_md'");
+  expect_parse_error(cheese, arena, "{\"nope\": {}}", CHEDDAR_FORMAT_JSON,
+                     "unknown top-level key");
+  expect_parse_error(cheese, arena, "{\"base\": {\"class\": \"x\"}}",
+                     CHEDDAR_FORMAT_JSON, "'class' is not allowed in base");
+  expect_parse_error(cheese, arena,
+                     "{\"rules\": [{\"class\": \"card\", "
+                     "\"missing/key\": 1}]}",
+                     CHEDDAR_FORMAT_JSON, "unknown key 'missing/key'");
+  expect_parse_error(cheese, arena,
+                     "{\"rules\": [{\"class\": \"card\", "
+                     "\"bg/gradient\": 1}]}",
+                     CHEDDAR_FORMAT_JSON, "has PTR kind");
+  expect_parse_error(cheese, arena,
+                     "{\"rules\": [{\"class\": \"card\", "
+                     "\"border/painter\": 1}]}",
+                     CHEDDAR_FORMAT_JSON, "is a callback");
+  expect_parse_error(cheese, arena,
+                     "{\"rules\": [{\"class\": \"card\", "
+                     "\"border/color\": 12}]}",
+                     CHEDDAR_FORMAT_JSON, "invalid color for 'border/color'");
+  expect_parse_error(cheese, arena,
+                     "{\"rules\": [{\"class\": \"card\", "
+                     "\"border/width\": \"2\"}]}",
+                     CHEDDAR_FORMAT_JSON, "invalid number for 'border/width'");
+  expect_parse_error(cheese, arena, "{\"rules\": [1]}", CHEDDAR_FORMAT_JSON,
+                     "rule 0 must be an object");
+
+  expect_parse_error(cheese, arena,
+                     "palette { background \"0xFF111111\"", CHEDDAR_FORMAT_KDL,
+                     "kdl:");
+  expect_parse_error(cheese, arena, "palette { background 123 }",
+                     CHEDDAR_FORMAT_KDL, "invalid color for 'background'");
+  expect_parse_error(cheese, arena, "palette { radius_md \"4\" }",
+                     CHEDDAR_FORMAT_KDL,
+                     "invalid number for 'radius_md'");
+  expect_parse_error(cheese, arena, "nope {}", CHEDDAR_FORMAT_KDL,
+                     "unknown node 'nope'");
+  expect_parse_error(cheese, arena, "nope {\n  a 1\n}", CHEDDAR_FORMAT_KDL,
+                     "unknown node 'nope'");
+  expect_parse_error(cheese, arena, "palette { background { child 1 } }",
+                     CHEDDAR_FORMAT_KDL, "nested blocks are not supported");
+  expect_parse_error(cheese, arena, "palette background=\"x\"",
+                     CHEDDAR_FORMAT_KDL, "properties are not supported");
+  expect_parse_error(cheese, arena, "palette { background }",
+                     CHEDDAR_FORMAT_KDL, "needs a value");
+  expect_parse_error(cheese, arena, "palette { nope 1 }", CHEDDAR_FORMAT_KDL,
+                     "unknown palette key 'nope'");
+  expect_parse_error(cheese, arena, "palette { background #true }",
+                     CHEDDAR_FORMAT_KDL, "invalid value for 'background'");
+  expect_parse_error(cheese, arena,
+                     "rule {\n  class \"card\"\n  \"bg/gradient\" 1\n}",
+                     CHEDDAR_FORMAT_KDL, "has PTR kind");
+  expect_parse_error(cheese, arena,
+                     "rule {\n  class \"card\"\n  \"border/painter\" 1\n}",
+                     CHEDDAR_FORMAT_KDL, "is a callback");
+  expect_parse_error(cheese, arena, "palette { }",
+                     (cheddar_format_t)8, "unknown format mask");
+}
+
+//
+//
+//
+
+static void check_decoded_sample(cheese_t *cheese, arena_t *frame,
+                                 const cheddar_theme_t *theme) {
+  cheese_input_t input = {.window_w = 800.0f, .window_h = 600.0f};
+  cheese_theme_t dark = cheese_theme_dark();
+  assert(theme->row_count == 6 && "six rows decode");
+  assert(theme->palette.background == 0xFF111111 &&
+         "a palette color token decodes");
+  assert(theme->palette.radius_md == 4.5f &&
+         "a palette metric token decodes");
+  assert(theme->palette.primary == dark.primary &&
+         "omitted palette tokens keep the dark default");
+
+  cheddar_theme_apply(cheese, theme);
+  assert(cheese_theme_palette(cheese)->background == 0xFF111111 &&
+         "the decoded palette reaches cheese");
+
+  arena_clear(frame);
+  cheese_begin(cheese, frame, null, &g_renderer, input, 0.016f);
+  cheddar_theme_apply_frame(cheese, theme);
+
+  cheese_style_t got;
+  cheese_style_resolve(cheese, &got, null);
+  assert(got.text_color == 0xFFDDDDDD && got.font_size == 15 &&
+         cheese_style_prop_get_f32(&got, cheese->core_props.opacity, 0.0f) ==
+             0.5f);
+
+  cheese_style_resolve(cheese, &got, "card");
+  assert(got.bg_color == 0xFFD0BCFF && got.text_color == 0xFF381E72 &&
+         got.font_size == 17 && got.padding.left.set &&
+         got.padding.left.value == 12.0f && got.corner_radius.top_left.set &&
+         got.corner_radius.top_left.value == 6.0f);
+  assert(cheese_style_prop_get_color(&got, cheese->core_props.border_color,
+                                     0) == 0xFFABCDEF);
+  assert(cheese_style_prop_get_f32(&got, cheese->core_props.border_width,
+                                   0.0f) == 2.5f);
+  assert(cheese_style_prop_get_i32(&got, cheese->core_props.cursor, 0) == -1);
+  assert(cheese_style_prop_get_u32(&got, cheese->core_props.border_sides,
+                                   0) == 15);
+
+  cheese_style_resolve_scoped(cheese, &got, CHEESE_ROLE_BUTTON, null, null);
+  assert(got.bg_color == 0xFF654321);
+  cheese_style_resolve_scoped(cheese, &got, CHEESE_ROLE_LIST_ITEM, null,
+                              null);
+  assert(got.bg_color == 0xFF0000AA);
+  cheese_style_resolve(cheese, &got, "first");
+  assert(got.bg_color == 0xFF222222 && "a later row for a class wins");
 }
 
 //
@@ -134,7 +334,7 @@ int main(void) {
   cheddar_theme_t theme;
   string err = {0};
   assert(cheddar_theme_parse(&cheese, theme_arena, (const u8 *)g_theme,
-                             strlen(g_theme), &theme, &err) &&
+                             strlen(g_theme), 0, &theme, &err) &&
          "the sample theme parses");
   assert(theme.row_count == 6 && "six rows decode");
   assert(theme.palette.background == 0xFF111111 &&
@@ -198,6 +398,40 @@ int main(void) {
          "property entries survive a cleared frame arena");
 
   parse_errors(&cheese, theme_arena);
+
+  const cstr *samples[] = {g_json, g_kdl};
+  const cheddar_format_t sample_formats[] = {CHEDDAR_FORMAT_JSON,
+                                             CHEDDAR_FORMAT_KDL};
+  for (u64 i = 0; i < sizeof samples / sizeof samples[0]; i++) {
+    string sample_err = {0};
+    assert(cheddar_theme_parse(&cheese, theme_arena, (const u8 *)samples[i],
+                               strlen(samples[i]), sample_formats[i], &theme,
+                               &sample_err) &&
+           "a format sample parses");
+    check_decoded_sample(&cheese, frame, &theme);
+  }
+
+  assert(cheddar_theme_parse(&cheese, theme_arena, (const u8 *)g_json,
+                             strlen(g_json),
+                             CHEDDAR_FORMAT_V1 | CHEDDAR_FORMAT_JSON, &theme,
+                             &err) &&
+         "a multi-format mask falls through to JSON");
+  check_decoded_sample(&cheese, frame, &theme);
+  assert(cheddar_theme_parse(&cheese, theme_arena, (const u8 *)g_kdl,
+                             strlen(g_kdl), CHEDDAR_FORMAT_ALL, &theme, &err) &&
+         "a multi-format mask falls through to KDL");
+  check_decoded_sample(&cheese, frame, &theme);
+
+  cheddar_theme_t rejected;
+  string rej_err = {0};
+  assert(!cheddar_theme_parse(&cheese, theme_arena, (const u8 *)g_json,
+                              strlen(g_json),
+                              CHEDDAR_FORMAT_V1 | CHEDDAR_FORMAT_KDL, &rejected,
+                              &rej_err) &&
+         "a multi-format mask rejects an unselected format");
+  assert(rej_err.len > 0);
+
+  format_errors(&cheese, theme_arena);
 
   arena_free(persistent);
   arena_free(frame);

@@ -8,7 +8,7 @@
 
 ## Functions
 
-- cheddar_reload_t \* cheddar_reload_new (cheese_t \*cheese, arena_t \*arena, const cstr \*path, string \*err)
+- cheddar_reload_t \* cheddar_reload_new (cheese_t \*cheese, arena_t \*arena, const cstr \*path, cheddar_format_t formats, string \*err)
 
   Start watching a theme file for changes.
 
@@ -42,7 +42,7 @@ Does not free the watcher struct or its path copy, which live in the caller aren
 
 ### cheddar_reload_new()
 
-`cheddar_reload_t * cheddar_reload_new (cheese_t * cheese, arena_t * arena, const cstr * path, string * err)`
+`cheddar_reload_t * cheddar_reload_new (cheese_t * cheese, arena_t * arena, const cstr * path, cheddar_format_t formats, string * err)`
 
 Start watching a theme file for changes.
 
@@ -55,6 +55,7 @@ Decodes the file into a private active arena and applies its palette once throug
 | cheese | The cheese context; must outlive the watcher. |
 | arena | The caller's persistent arena for the watcher and the path copy; must not be cleared while the watcher is alive. |
 | path | The theme file path; copied into `arena`. |
+| formats | Format bitmask; zero selects CHEDDAR_FORMAT_V1. |
 | err | Receives an arena-allocated message on failure, zeroed on success; may be null. |
 
 **Returns**

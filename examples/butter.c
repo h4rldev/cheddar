@@ -917,7 +917,8 @@ int main(void) {
     theme_path = "/tmp/cheddar-reload.theme";
   string reload_err = {0};
   state.reload =
-      cheddar_reload_new(&state.cheese, perm_arena, theme_path, &reload_err);
+      cheddar_reload_new(&state.cheese, perm_arena, theme_path, 0,
+                         &reload_err);
   if (!state.reload) {
     cheese_log_error("cheddar: failed to load theme '%s': %.*s", theme_path,
                      (int)reload_err.len, (const cstr *)reload_err.base);

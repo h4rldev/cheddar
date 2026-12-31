@@ -1,9 +1,9 @@
 # cheddar
 
-A theme loader for the cheese UI stack. Cheddar decodes a line-oriented theme
-file into cheese's public theme seam: a palette and ordered class/role style
-rows. It is values-only and codec-only: no expressions, selectors, widgets,
-renderers, or GUI dependency.
+A theme loader for the cheese UI stack. Cheddar decodes a theme file in v1
+line format, JSON, or KDL v2 into cheese's public theme seam: a palette and
+ordered class/role style rows. It is values-only and codec-only: no expressions,
+selectors, widgets, renderers, or GUI dependency.
 
 ## Table of contents
 
@@ -30,6 +30,12 @@ Cheddar never adds a cheese API name, widget, or renderer. Callback properties
 are rejected at load in addition to cheese's own apply-time rejection.
 
 ## Theme file format
+
+Cheddar supports three formats selected by a `cheddar_format_t` bitmask. Zero
+selects `CHEDDAR_FORMAT_V1`; combine `CHEDDAR_FORMAT_V1`,
+`CHEDDAR_FORMAT_JSON`, and `CHEDDAR_FORMAT_KDL` to try formats in that order
+and accept the first that decodes. Colors are `0xAARRGGBB` strings in JSON and
+KDL; numbers stay numeric.
 
 The v1 format is ASCII, line-oriented, and ignores blank lines and lines
 starting with `#`. Values are `0xAARRGGBB` colors or decimal numbers. Sections:
@@ -59,8 +65,44 @@ padding = 12
   Supported kinds are COLOR, F32, I32, and U32. Unknown names, kind mismatches,
   PTR values, string values, and callback properties fail with an error string.
 
-JSON and KDL theme formats are deferred behind dedicated htils parser specs; the
-v1 parser has no format dispatch abstraction.
+The JSON schema mirrors the sections with `palette` and `base` objects plus an
+ordered `rules` array:
+
+```json
+{
+  "palette": {"background": "0xFF102A43", "radius_md": 18},
+  "base": {"text": "0xFFF0F6FC"},
+  "rules": [
+    {
+      "class": "clicker-muted",
+      "role": "button",
+      "bg": "0xFF254E70",
+      "border/width": 2,
+      "padding": 12
+    }
+  ]
+}
+```
+
+The KDL schema uses top-level `palette`, `base`, and `rule` nodes whose child
+nodes are keys with one value. Quote keys containing `/`:
+
+```kdl
+palette {
+  background "0xFF102A43"
+  radius_md 18
+}
+base {
+  text "0xFFF0F6FC"
+}
+rule {
+  class "clicker-muted"
+  role "button"
+  bg "0xFF254E70"
+  "border/width" 2
+  padding 12
+}
+```
 
 ## API
 
@@ -68,11 +110,12 @@ v1 parser has no format dispatch abstraction.
 #include <cheddar.h>
 
 b32 cheddar_theme_load_file(cheese_t *cheese, arena_t *arena,
-                            const cstr *path, cheddar_theme_t *out,
-                            string *err);
+                            const cstr *path, cheddar_format_t formats,
+                            cheddar_theme_t *out, string *err);
 
 b32 cheddar_theme_parse(cheese_t *cheese, arena_t *arena,
-                        const u8 *data, u64 size, cheddar_theme_t *out,
+                        const u8 *data, u64 size,
+                        cheddar_format_t formats, cheddar_theme_t *out,
                         string *err);
 
 void cheddar_theme_apply(cheese_t *cheese, const cheddar_theme_t *theme);
@@ -81,7 +124,8 @@ void cheddar_theme_apply_frame(cheese_t *cheese,
                                const cheddar_theme_t *theme);
 
 cheddar_reload_t *cheddar_reload_new(cheese_t *cheese, arena_t *arena,
-                                     const cstr *path, string *err);
+                                     const cstr *path,
+                                     cheddar_format_t formats, string *err);
 
 b32 cheddar_reload_poll(cheddar_reload_t *reload, string *err);
 
@@ -156,6 +200,18 @@ conjure as debug test
 The repo has direnv enabled, so Nix users can load the shell automatically when
 entering the directory. If you are not using direnv, run `nix develop`
 instead.
+
+The flake exposes `cheddar` and `cheddar-debug` packages, each checked with the
+debug test suite:
+
+```sh
+nix build .#cheddar
+nix build .#cheddar-debug
+```
+
+The release `cheddar.pc` publicly requires `htils-threadsafe` and `cheese`. The
+debug `cheddar.pc` requires `cheese-debug` and carries the ASan/UBSan flags so
+debug consumers link the instrumented library correctly.
 
 Tests live in `src/tests/` and cover palette and row decoding, property
 validation, and hot reload error handling. The debug profile enables ASan,

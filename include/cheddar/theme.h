@@ -21,6 +21,7 @@
  * @param cheese The cheese context (reserved for the property registry).
  * @param arena The caller's persistent arena for all decoded storage.
  * @param path The theme file path.
+ * @param formats Format bitmask; zero selects @ref CHEDDAR_FORMAT_V1.
  * @param out Receives the decoded theme; zeroed on failure.
  * @param err Receives an arena-allocated message on failure, zeroed on
  * success; may be null.
@@ -28,21 +29,25 @@
  * @return True when the file was read and parsed, false otherwise.
  */
 b32 cheddar_theme_load_file(cheese_t *cheese, arena_t *arena, const cstr *path,
-                            cheddar_theme_t *out, string *err);
+                            cheddar_format_t formats, cheddar_theme_t *out,
+                            string *err);
 
 //
 //
 //
 
 /**
- * @brief Decode theme bytes in the v1 line format.
- * @details Input must be ASCII. A file over 1 MiB, an unknown section or key,
- * a malformed color, number, or role, or more than 4096 rows is an error.
+ * @brief Decode theme bytes with a format mask.
+ * @details Tries each format selected by @p formats in the order v1, JSON,
+ * KDL and keeps the first success. Zero selects @ref CHEDDAR_FORMAT_V1; an
+ * unknown mask bit is an error. All formats cap input at 1 MiB and rows at
+ * 4096. When every selected format fails, @p err carries the first error.
  *
  * @param cheese The cheese context (reserved for the property registry).
  * @param arena The caller's persistent arena for all decoded storage.
  * @param data The theme bytes.
  * @param size The number of bytes in @p data.
+ * @param formats Format bitmask; zero selects @ref CHEDDAR_FORMAT_V1.
  * @param out Receives the decoded theme; zeroed on failure.
  * @param err Receives an arena-allocated message on failure, zeroed on
  * success; may be null.
@@ -50,7 +55,8 @@ b32 cheddar_theme_load_file(cheese_t *cheese, arena_t *arena, const cstr *path,
  * @return True when the input parsed, false otherwise.
  */
 b32 cheddar_theme_parse(cheese_t *cheese, arena_t *arena, const u8 *data,
-                        u64 size, cheddar_theme_t *out, string *err);
+                        u64 size, cheddar_format_t formats,
+                        cheddar_theme_t *out, string *err);
 
 //
 //

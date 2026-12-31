@@ -56,6 +56,12 @@ project {
       c_flags -ggdb -g -Og "-fsanitize=address,undefined,leak" "-fno-sanitize-recover=all" -fno-omit-frame-pointer -fno-optimize-sibling-calls -fsanitize-address-use-after-scope -fno-common -Wall -Wextra -Wpedantic -Wno-unused-parameter
       ld_flags -lcheese-debug "-fsanitize=address,undefined,leak" "-fno-sanitize-recover=all" -fno-omit-frame-pointer -fno-optimize-sibling-calls -fsanitize-address-use-after-scope -fno-common -static-libasan
 
+      generate_pc {
+        requires "cheese-debug"
+        cflags "-fsanitize=address,undefined,leak" "-fno-sanitize-recover=all" -fno-omit-frame-pointer -fno-optimize-sibling-calls -fsanitize-address-use-after-scope -fno-common
+        libs "-fsanitize=address,undefined,leak" "-fno-sanitize-recover=all" -fno-omit-frame-pointer -fno-optimize-sibling-calls -fsanitize-address-use-after-scope -fno-common -static-libasan
+      }
+
       tests {
         tests_src "src/tests"
       }
@@ -65,7 +71,9 @@ project {
       c_flags -O2
       ld_flags -O2 -flto -lcheese
 
-      
+      generate_pc {
+        requires "cheese"
+      }
     }
     
     butter-release {

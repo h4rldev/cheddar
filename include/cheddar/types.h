@@ -12,6 +12,23 @@
 /***********************************/
 
 /**
+ * @brief Theme file format bitmask for parsing and reload dispatch.
+ * @details Pass zero to select @ref CHEDDAR_FORMAT_V1. Combine bits to try
+ * several formats in the order v1, JSON, KDL; the first that decodes wins.
+ */
+typedef enum cheddar_format {
+  CHEDDAR_FORMAT_V1 = 1 << 0,   /**< Line-oriented v1 format. */
+  CHEDDAR_FORMAT_JSON = 1 << 1, /**< JSON theme document. */
+  CHEDDAR_FORMAT_KDL = 1 << 2,  /**< KDL v2 theme document. */
+  CHEDDAR_FORMAT_ALL = CHEDDAR_FORMAT_V1 | CHEDDAR_FORMAT_JSON |
+                      CHEDDAR_FORMAT_KDL, /**< Every supported format. */
+} cheddar_format_t;
+
+//
+//
+//
+
+/**
  * @brief One decoded theme row.
  * @details Opaque; owned by the @ref cheddar_theme_t that carries it.
  */
