@@ -62,11 +62,11 @@
         "nixpkgs": "nixpkgs_8"
       },
       "locked": {
-        "lastModified": 1798660156,
-        "narHash": "sha256-f/am6bcwj1AZXH5WIxxeS29wxA2MJtie28ko++yGKGk=",
+        "lastModified": 1798757014,
+        "narHash": "sha256-rhAF9xu94vtHxUkjhAX2YxKwv/yRGUOHYfRzSqclaVY=",
         "ref": "refs/heads/main",
-        "rev": "5171a3c6484a883def9dd79f87ab1c998565d9f7",
-        "revCount": 34,
+        "rev": "100e82c91baac1bfa5aa6928d2090b17f2d6ac05",
+        "revCount": 35,
         "type": "git",
         "url": "https://codeberg.org/h4rl/cheese"
       },
